@@ -115,6 +115,7 @@ VARIABLES_BRUTES = [
     "nouvel_appareil"]
     
 SEUIL_FINAL = 0.95
+MONTANT_MIN_FCFA = 500
 
 def predire(operation):
     # Vérification des champs obligatoires
@@ -123,6 +124,20 @@ def predire(operation):
     if manquants:
         return {
             "erreur": f"Champs manquants : {', '.join(manquants)}"
+        }
+
+    # Vérification du montant (détecte ex. un montant saisi en milliers : 180 au lieu de 180 000)
+    montant = operation["montant_fcfa"]
+    if isinstance(montant, bool) or not isinstance(montant, (int, float)) or pd.isna(montant):
+        return {
+            "erreur": f"Montant invalide : {montant!r} (un nombre en FCFA est attendu)"
+        }
+    if montant < MONTANT_MIN_FCFA:
+        return {
+            "erreur": (
+                f"Montant anormalement bas : {montant} FCFA "
+                f"(minimum attendu : {MONTANT_MIN_FCFA} FCFA ; vérifiez que le montant n'est pas en milliers)"
+            )
         }
 
     # Transformation en DataFrame d'une ligne
@@ -177,4 +192,5 @@ assert "date_heure" in predire({"type_operation": "envoi"})["erreur"] # et le me
 assert 0 <= predire(suspecte)["probabilite_fraude"] <= 1
 assert predire(dict(ordinaire, solde_avant_fcfa=0))["decision"] in ("bloquer", "accepter") # un solde de zéro ne plante pas
 assert predire(dict(suspecte, montant_fcfa=10_000_000))["decision"] == "bloquer" # un montant énorme reste bloqué
+assert "erreur" in predire(dict(suspecte, montant_fcfa=180)) # montant en milliers (180 au lieu de 180 000) rejeté
 print("Tous les tests passent.")
