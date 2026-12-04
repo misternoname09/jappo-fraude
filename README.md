@@ -7,7 +7,10 @@ sdk: docker
 app_port: 7860
 ---
 
-Service de détection de fraude · MIA 506, journée 1 · données fictives.
+Service de détection de fraude, version 2 · MIA 506, journée 2 · données fictives.
 
-- `GET /` : les versions, l'heure de démarrage, le nombre d'appels
-- `POST /predire` : une opération en JSON, la réponse de `predire()`
+Le service charge au démarrage le modèle marqué « production » dans `registre.json`
+(un fichier `.joblib` qui porte un numéro de version) ; il n'entraîne plus rien.
+
+- `GET /` : la version du modèle servie, son empreinte, les versions des bibliothèques, la durée du démarrage
+- `POST /predire` : une opération en JSON, la réponse de `predire_v2()` avec la version qui a répondu

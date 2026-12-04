@@ -1,37 +1,8 @@
-# modele.py · MIA 506, journée 1 · votre code des étapes 1 à 9, rassemblé par la page du cours.
-# Le service app.py importe ce fichier : il lit les données, entraîne le modèle et définit predire().
+# modele.py · MIA 506, journée 2 · votre preparer() (étape 2) et votre predire_v2() (étape 6), rassemblés par la page du cours.
+# Le service app.py (version 2) importe ce fichier : il charge l’artefact marqué production dans registre.json et répond. Il n’entraîne rien.
 
-# ---------------- étape 1 ----------------
-import pandas as pd
-
-df = pd.read_csv("jappo_transactions.csv", parse_dates=["date_heure"])
-print(df.shape[0], "opérations,", df.shape[1], "colonnes")
-df.head(8)
-
-# ---------------- étape 2 ----------------
-nb_fraudes = (df["fraude"] ==1).sum()      # le nombre d'opérations dont la colonne fraude vaut 1
-taux_fraude = 100 * df["fraude"].mean()      # la part des fraudes, en % (par exemple 2.5)
-
-print(nb_fraudes, "fraudes, soit", taux_fraude, "% des opérations")
-
-# ---------------- étape 3 ----------------
-part_appareil_fraude = 100 * df[df["fraude"] == 1]["nouvel_appareil"].mean()      # en % : parmi les fraudes, la part faite depuis un nouvel appareil
-part_appareil_honnete = 100 * df[df["fraude"] == 0]["nouvel_appareil"].mean()    # en % : la même part parmi les opérations honnêtes
-
-print(part_appareil_fraude, part_appareil_honnete)
-
-# Explorez ensuite librement. Deux exemples à adapter :
-df.groupby("fraude")["montant_fcfa"].mean()
-df.groupby(df["date_heure"].dt.hour)["fraude"].mean()
-
-# ---------------- étape 4 ----------------
-coupure = pd.Timestamp("2026-10-25")
-train = df[df["date_heure"] < coupure]    # les opérations avant le 25 octobre 2026
-test =  df[df["date_heure"] >= coupure]       # les opérations à partir du 25 octobre 2026
-
-print(len(train), "opérations pour entraîner,", len(test), "pour tester")
-
-# ---------------- étape 5 ----------------
+# ---------------- preparer() ----------------
+# Votre code de la journée 1, retrouvé sur cet ordinateur. Relisez-le.
 def preparer(d):
    d = d.copy()
    d["date_heure"] = pd.to_datetime(d["date_heure"]) # sur le serveur, la date arrive comme un texte
@@ -45,7 +16,7 @@ def preparer(d):
    
    #X["ratio_montant_solde"] = d["montant_fcfa"] / (d["solde_avant_fcfa"] + 1)
    
-   #X["nb_operations_24h"] = d["nb_operations_24h"]
+   X["nb_operations_24h"] = d["nb_operations_24h"]
    
    #X["est_retrait"] = (d["type_operation"] == "retrait").astype(float)
    #X["est_envoi"] = (d["type_operation"] == "envoi").astype(float)
@@ -58,106 +29,56 @@ def preparer(d):
 
    return X
 
-X_train, y_train = preparer(train), train["fraude"]
-X_test, y_test = preparer(test), test["fraude"]
-print(X_train.shape)
-X_train.head()
+# ---------------- le chargement et predire_v2() ----------------
+import json, joblib
+import pandas as pd
 
-# ---------------- étape 6 ----------------
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LogisticRegression
-
-modele = Pipeline([
-    ("echelle", StandardScaler()),
-    ("model", LogisticRegression(
-        class_weight="balanced",
-        max_iter=2000
-    ))
-])
-
-modele.fit(X_train, y_train)
-
-print("Modèle entraîné :", modele)
-
-# ---------------- étape 7 ----------------
-SEUIL = 0.95
-proba = modele.predict_proba(X_test)[:, 1]     # la probabilité de fraude de chaque opération de test
-
-bloque = proba >= SEUIL
-fraudes_bloquees = int((bloque & (y_test == 1)).sum())       # fraudes dont la probabilité atteint le seuil
-fraudes_passees = int((~bloque & (y_test == 1)).sum())       # fraudes sous le seuil
-honnetes_bloques = int((bloque & (y_test == 0)).sum())        # opérations honnêtes dont la probabilité atteint le seuil
-
-print(fraudes_bloquees, "fraudes bloquées,", fraudes_passees, "fraudes passées,", honnetes_bloques, "clients honnêtes bloqués")
-
-# ---------------- étape 8 ----------------
-proba = modele.predict_proba(X_test)[:, 1]
-lignes = []
-for s in [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]:
-    b = proba >= s
-    lignes.append({"seuil": s,
-                   "fraudes_bloquees": int((b & (y_test == 1)).sum()),
-                   "honnetes_bloques": int((b & (y_test == 0)).sum())})
-print(pd.DataFrame(lignes).to_string(index=False))
-
-SEUIL_FINAL = 0.95      # votre seuil : au plus 100 clients honnêtes bloqués
-
-# ---------------- étape 9 ----------------
 VARIABLES_BRUTES = [
-    "date_heure",
-    "type_operation",
-    "montant_fcfa",
-    "solde_avant_fcfa",
-    "anciennete_compte_jours",
-    "nb_operations_24h",
-    "nouveau_beneficiaire",
-    "nouvel_appareil"]
-    
-SEUIL_FINAL = 0.95
-MONTANT_MIN_FCFA = 500
+    "date_heure", "type_operation", "montant_fcfa",
+    "solde_avant_fcfa", "anciennete_compte_jours",
+    "nb_operations_24h", "nouveau_beneficiaire",
+    "nouvel_appareil"
+]
 
-def predire(operation):
-    # Vérification des champs obligatoires
+def charger_production(chemin_registre="registre.json"):
+    """Lit le registre, trouve l'entrée en production, charge et rend l'artefact."""
+    with open(chemin_registre) as f:
+        registre = json.load(f)
+
+    entree = next(e for e in registre if e["stade"] == "production")
+
+    return joblib.load(entree["fichier"])
+
+
+ART = charger_production()
+
+
+def predire_v2(operation):
     manquants = [c for c in VARIABLES_BRUTES if c not in operation]
 
     if manquants:
         return {
-            "erreur": f"Champs manquants : {', '.join(manquants)}"
+            "erreur": "champs manquants : " + ", ".join(manquants),
+            "version": ART["version"]
         }
 
-    # Vérification du montant (détecte ex. un montant saisi en milliers : 180 au lieu de 180 000)
-    montant = operation["montant_fcfa"]
-    if isinstance(montant, bool) or not isinstance(montant, (int, float)) or pd.isna(montant):
+    X = preparer(pd.DataFrame([operation]))
+
+    if list(X.columns) != ART["variables"]:
         return {
-            "erreur": f"Montant invalide : {montant!r} (un nombre en FCFA est attendu)"
-        }
-    if montant < MONTANT_MIN_FCFA:
-        return {
-            "erreur": (
-                f"Montant anormalement bas : {montant} FCFA "
-                f"(minimum attendu : {MONTANT_MIN_FCFA} FCFA ; vérifiez que le montant n'est pas en milliers)"
-            )
+            "erreur": "variables inattendues : " + ", ".join(X.columns),
+            "version": ART["version"]
         }
 
-    # Transformation en DataFrame d'une ligne
-    d = pd.DataFrame([operation])
-
-    # Réutilisation de la fonction de préparation
-    X = preparer(d)
-
-    # Probabilité de fraude
-    proba = float(modele.predict_proba(X)[0, 1])
-    
-    # Décision
-    decision = "bloquer" if proba >= SEUIL_FINAL else "accepter"
+    p = float(ART["modele"].predict_proba(X)[:, 1][0])
 
     return {
-        "probabilite_fraude": proba,
-        "decision": decision
+        "probabilite_fraude": round(p, 3),
+        "decision": "bloquer" if p >= ART["seuil"] else "accepter",
+        "version": ART["version"]
     }
-    
-# Une opération suspecte
+
+
 suspecte = {
     "date_heure": "2026-11-20 03:12:00",
     "type_operation": "envoi",
@@ -169,7 +90,6 @@ suspecte = {
     "nouvel_appareil": 1
 }
 
-# Une opération ordinaire
 ordinaire = {
     "date_heure": "2026-11-20 11:40:00",
     "type_operation": "paiement_marchand",
@@ -181,16 +101,12 @@ ordinaire = {
     "nouvel_appareil": 0
 }
 
-print(predire(suspecte))
-print(predire(ordinaire))
+print(predire_v2(suspecte))
+print(predire_v2(ordinaire))
 
-# Vos tests (au moins trois) :
-assert predire(suspecte)["decision"] == "bloquer"
-assert predire(ordinaire)["decision"] == "accepter"
-assert "erreur" in predire({"type_operation": "envoi"}) # sept champs manquent
-assert "date_heure" in predire({"type_operation": "envoi"})["erreur"] # et le message les nomme
-assert 0 <= predire(suspecte)["probabilite_fraude"] <= 1
-assert predire(dict(ordinaire, solde_avant_fcfa=0))["decision"] in ("bloquer", "accepter") # un solde de zéro ne plante pas
-assert predire(dict(suspecte, montant_fcfa=10_000_000))["decision"] == "bloquer" # un montant énorme reste bloqué
-assert "erreur" in predire(dict(suspecte, montant_fcfa=180)) # montant en milliers (180 au lieu de 180 000) rejeté
-print("Tous les tests passent.")
+assert predire_v2(suspecte)["decision"] == "bloquer"
+assert predire_v2(ordinaire)["decision"] == "accepter"
+assert "erreur" in predire_v2({"type_operation": "envoi"})
+assert predire_v2(suspecte)["version"] == ART["version"]
+
+print("Tous les tests passent · version servie :", ART["version"])
