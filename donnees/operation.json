@@ -1,0 +1,10 @@
+{
+  "date_heure": "2026-11-20 03:12:00",
+  "type_operation": "envoi",
+  "montant_fcfa": 180000,
+  "solde_avant_fcfa": 185000,
+  "anciennete_compte_jours": 900,
+  "nb_operations_24h": 6,
+  "nouveau_beneficiaire": 1,
+  "nouvel_appareil": 1
+}
